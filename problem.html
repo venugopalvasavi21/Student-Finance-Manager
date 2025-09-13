@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Financial Tool</title>
+<style>
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    margin: 0; padding: 0; background: #f5f7fa;
+    color: #333;
+  }
+  header {
+    background: #4a90e2;
+    color: white;
+    padding: 1rem;
+    text-align: center;
+  }
+  main {
+    max-width: 900px;
+    margin: 2rem auto;
+    background: white;
+    padding: 1.5rem;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgb(0 0 0 / 0.1);
+  }
+  h2 {
+    margin-top: 0;
+  }
+  form > * {
+    margin-bottom: 1rem;
+  }
+  label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+  }
+  input, select, button {
+    padding: 0.5rem;
+    font-size: 1rem;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  button {
+    background: #4a90e2;
+    color: white;
+    border: none;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  button:hover {
+    background: #357abd;
+  }
+  .flex-row {
+    display: flex;
+    gap: 1rem;
+  }
+  .flex-row > * {
+    flex: 1;
+  }
+  #alerts {
+    margin-top: 1rem;
+    padding: 1rem;
+    border-radius: 4px;
+  }
+  #alerts.alert {
+    background: #ffe0e0;
+    color: #a00;
+    font-weight: bold;
+  }
+  canvas {
+    max-width: 100%;
+    margin-top: 1rem;
+  }
+  .section {
+    margin-bottom: 2rem;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI Financial Tool</h1>
+  <p>Expense Categorization, Predictive Spending, Goal Tracking & Budget Alerts</p>
+</header>
+
+<main>
+  <section class="section" id="expense-entry-section">
+    <h2>Enter Expense</h2>
+    <form id="expense-form">
+      <label for="expense-desc">Description</label>
+      <input type="text" id="expense-desc" placeholder="e.g. Grocery shopping" required />
+
+      <label for="expense-amount">Amount ($)</label>
+      <input type="number" id="expense-amount" min="0.01" step="0.01" placeholder="e.g. 45.30" required />
+
+      <label for="expense-date">Date</label>
+      <input type="date" id="expense-date" required />
+
+      <button type="submit">Add Expense</button>
+    </form>
+  </section>
+
+  <section class="section" id="budget-goal-section">
+    <h2>Set Budget and Goal</h2>
+    <form id="budget-goal-form" class="flex-row">
+      <div>
+        <label for="monthly-budget">Monthly Budget ($)</label>
+        <input type="number" id="monthly-budget" min="0" step="0.01" placeholder="e.g. 2000" />
+      </div>
+      <div>
+        <label for="saving-goal">Saving Goal ($)</label>
+        <input type="number" id="saving-goal" min="0" step="0.01" placeholder="e.g. 5000" />
+      </div>
+      <div style="align-self: flex-end;">
+        <button type="submit">Save Settings</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="section" id="alerts"></section>
+
+  <section class="section" id="dashboard-section">
+    <h2>Analytics Dashboard</h2>
+    <canvas id="categoryChart" height="200"></canvas>
+    <canvas id="spendingTrendChart" height="200"></canvas>
+    <canvas id="goalProgressChart" height="200"></canvas>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // In-memory data
+  let expenses = [];
+  let monthlyBudget = null;
+  let savingGoal = null;
+
+  // Categorization keywords for demo (can be replaced by real AI)
+  const categories = {
+    Food: ['grocery', 'restaurant', 'cafe', 'food', 'meal', 'dinner', 'lunch', 'breakfast'],
+    Transport: ['uber', 'bus', 'train', 'taxi', 'transport', 'fuel', 'gas'],
+    Entertainment: ['movie', 'concert', 'netflix', 'game', 'entertainment', 'party'],
+    Utilities: ['electricity', 'water', 'internet', 'phone', 'utility', 'gas bill'],
+    Shopping: ['clothes', 'shopping', 'amazon', 'mall', 'store', 'purchase'],
+    Health: ['doctor', 'pharmacy', 'health', 'medicine', 'hospital'],
+    Others: []
+  };
+
+  // Helper: categorize expense by description
+  function categorizeExpense(desc) {
+    const descLower = desc.toLowerCase();
+    for (const [cat, keywords] of Object.entries(categories)) {
+      if (keywords.some(word => descLower.includes(word))) {
+        return cat;
+      }
+    }
+    return 'Others';
+  }
+
+  // Add expense
+  document.getElementById('expense-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const desc = document.getElementById('expense-desc').value.trim();
+    const amount = parseFloat(document.getElementById('expense-amount').value);
+    const date = document.getElementById('expense-date').value;
+
+    if (!desc || isNaN(amount) || amount <= 0 || !date) {
+      alert('Please fill all fields with valid data.');
+      return;
+    }
+
+    const category = categorizeExpense(desc);
+
+    expenses.push({desc, amount, date, category});
+    updateDashboard();
+    checkBudgetAlerts();
+
+    e.target.reset();
+  });
+
+  // Set budget and goal
+  document.getElementById('budget-goal-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const budgetInput = document.getElementById('monthly-budget').value;
+    const goalInput = document.getElementById('saving-goal').value;
+
+    monthlyBudget = budgetInput ? parseFloat(budgetInput) : null;
+    savingGoal = goalInput ? parseFloat(goalInput) : null;
+
+    updateDashboard();
+    checkBudgetAlerts();
+  });
+
+  // Calculate total spending per category for the current month
+  function getMonthlyCategorySpending() {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    const categoryTotals = {};
+    for (const cat of Object.keys(categories)) {
+      categoryTotals[cat] = 0;
+    }
+
+    expenses.forEach(({amount, date, category}) => {
+      const d = new Date(date);
+      if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+        categoryTotals[category] += amount;
+      }
+    });
+
+    return categoryTotals;
+  }
+
+  // Predictive spending (simple linear projection based on last 3 months total spending)
+  function predictNextMonthSpending() {
+    const now = new Date();
+    const monthlyTotals = [];
+
+    // Aggregate total spending by month (past 3 months + current)
+    for (let i = 3; i >= 0; i--) {
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const month = dt.getMonth();
+      const year = dt.getFullYear();
+
+      let total = 0;
+      expenses.forEach(({amount, date}) => {
+        const d = new Date(date);
+        if (d.getMonth() === month && d.getFullYear() === year) {
+          total += amount;
+        }
+      });
+      monthlyTotals.push(total);
+    }
+
+    // Simple linear regression (y = mx + b) over 4 months (0 to 3)
+    // x = months ago, y = total spending
+    const x = [0,1,2,3];
+    const y = monthlyTotals;
+
+    const n = x.length;
+    const sumX = x.reduce((a,b) => a + b, 0);
+    const sumY = y.reduce((a,b) => a + b, 0);
+    const sumXY = x.reduce((acc, xi, i) => acc + xi * y[i], 0);
+    const sumXX = x.reduce((acc, xi) => acc + xi * xi, 0);
+
+    const m = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+    const b = (sumY - m * sumX) / n;
+
+    // Predict month 4 (next month)
+    let prediction = m * 4 + b;
+    if (prediction < 0) prediction = 0;
+    return prediction.toFixed(2);
+  }
+
+  // Calculate total spending for the current month
+  function getCurrentMonthSpending() {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    return expenses.reduce((sum, {amount, date}) => {
+      const d = new Date(date);
+      if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+        return sum + amount;
+      }
+      return sum;
+    }, 0);
+  }
+
+  // Calculate saving goal progress
+  function getGoalProgress() {
+    const spent = getCurrentMonthSpending();
+    if (!savingGoal) return null;
+    // Assume savings = monthlyBudget - spent if budget set
+    if (!monthlyBudget) return null;
+    const saved = monthlyBudget - spent;
+    return Math.min(Math.max(saved / savingGoal, 0), 1);
+  }
+
+  // Update charts
+  let categoryChart, spendingTrendChart, goalProgressChart;
+
+  function updateDashboard() {
+    const categoryTotals = getMonthlyCategorySpending();
+    const categoriesLabels = Object.keys(categoryTotals);
+    const categoriesData = categoriesLabels.map(cat => categoryTotals[cat].toFixed(2));
+
+    // Category spending pie chart
+    if (categoryChart) {
+      categoryChart.destroy();
+    }
+    const ctxCat = document.getElementById('categoryChart').getContext('2d');
+    categoryChart = new Chart(ctxCat, {
+      type: 'pie',
+      data: {
+        labels: categoriesLabels,
+        datasets: [{
+          label: 'Category Spending',
+          data: categoriesData,
+          backgroundColor: [
+            '#4a90e2', '#50e3c2', '#f5a623', '#d0021b', '#9013fe', '#7ed321', '#9b9b9b'
+          ]
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          title: {
+            display: true,
+            text: 'Spending by Category (Current Month)'
+          }
+        }
+      }
+    });
+
+    // Spending trend (last 4 months + predicted next)
+    const now = new Date();
+    const labelsTrend = [];
+    const dataTrend = [];
+
+    for (let i = 3; i >= 0; i--) {
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const label = dt.toLocaleString('default', { month: 'short', year: 'numeric' });
+      labelsTrend.push(label);
+
+      let total = 0;
+      expenses.forEach(({amount, date}) => {
+        const d = new Date(date);
+        if (d.getMonth() === dt.getMonth() && d.getFullYear() === dt.getFullYear()) {
+          total += amount;
+        }
+      });
+      dataTrend.push(total.toFixed(2));
+    }
+    // Add predicted next month
+    const predicted = predictNextMonthSpending();
+    const nextMonthDt = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    labelsTrend.push(nextMonthDt.toLocaleString('default', { month: 'short', year: 'numeric' }));
+    dataTrend.push(predicted);
+
+    if (spendingTrendChart) {
+      spendingTrendChart.destroy();
+    }
+    const ctxTrend = document.getElementById('spendingTrendChart').getContext('2d');
+    spendingTrendChart = new Chart(ctxTrend, {
+      type: 'line',
+      data: {
+        labels: labelsTrend,
+        datasets: [{
+          label: 'Spending ($)',
+          data: dataTrend,
+          fill: false,
+          borderColor: '#4a90e2',
+          tension: 0.3,
+          pointBackgroundColor: '#357abd',
+          pointRadius: 5,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          title: {
+            display: true,
+            text: 'Spending Trend & Prediction'
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true
+          }
+        }
+      }
+    });
+
+    // Goal progress doughnut chart
+    if (!savingGoal || !monthlyBudget) {
+      document.getElementById('goalProgressChart').style.display = 'none';
+      return;
+    } else {
+      document.getElementById('goalProgressChart').style.display = 'block';
+    }
+
+    const progress = getGoalProgress();
+    if (goalProgressChart) {
+      goalProgressChart.destroy();
+    }
+    const ctxGoal = document.getElementById('goalProgressChart').getContext('2d');
+    goalProgressChart = new Chart(ctxGoal, {
+      type: 'doughnut',
+      data: {
+        labels: ['Saved', 'Remaining'],
+        datasets: [{
+          data: [progress * savingGoal, savingGoal - progress * savingGoal],
+          backgroundColor: ['#50e3c2', '#e0e0e0'],
+          hoverOffset: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          title: {
+            display: true,
+            text: `Saving Goal Progress ($${savingGoal.toFixed(2)})`
+          },
+          tooltip: {
+            callbacks: {
+              label: context => {
+                const label = context.label || '';
+                const value = context.parsed || 0;
+                return `${label}: $${value.toFixed(2)}`;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // Budget alerts
+  function checkBudgetAlerts() {
+    const alertsEl = document.getElementById('alerts');
+    alertsEl.innerHTML = '';
+    alertsEl.className = '';
+
+    if (!monthlyBudget) return;
+
+    const spent = getCurrentMonthSpending();
+    if (spent > monthlyBudget) {
+      alertsEl.textContent = `Alert: You have exceeded your monthly budget! Spent $${spent.toFixed(2)}, Budget $${monthlyBudget.toFixed(2)}.`;
+      alertsEl.className = 'alert';
+    } else if (spent > monthlyBudget * 0.8) {
+      alertsEl.textContent = `Warning: You have used ${ (spent / monthlyBudget * 100).toFixed(1) }% of your budget.`;
+      alertsEl.className = 'alert';
+    }
+  }
+
+  // Initial dashboard update
+  updateDashboard();
+
+</script>
+
+</body>
+</html>
